@@ -1,0 +1,433 @@
+import 'dart:async';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+
+import '../image/redactor.dart';
+import '../models/photo_metadata.dart';
+import '../models/redaction.dart';
+import '../services/native_bridge.dart';
+import '../services/scrubber.dart';
+import '../services/settings_service.dart';
+import '../strings.dart';
+import '../widgets/metadata_sheet.dart';
+import '../widgets/style_selector.dart';
+
+/// One photo: see its hidden data, mark areas to hide, then save or share a clean copy.
+class EditorScreen extends StatefulWidget {
+  final String path;
+  final SettingsService settings;
+
+  const EditorScreen({super.key, required this.path, required this.settings});
+
+  @override
+  State<EditorScreen> createState() => _EditorScreenState();
+}
+
+class _EditorScreenState extends State<EditorScreen> {
+  /// Longest side of the on-screen preview. The saved file uses the full size.
+  static const int _previewSide = 1600;
+
+  RgbaImage? _original;
+  ui.Image? _shown;
+  PhotoMetadata? _meta;
+  String? _error;
+
+  final List<Region> _regions = [];
+  int? _selected;
+  late RedactStyle _style = widget.settings.defaultStyle;
+  bool _drawMode = true;
+  Offset? _dragStart;
+  Offset? _dragNow;
+
+  bool _findingFaces = false;
+  bool _working = false;
+  int _renderGen = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _shown?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final results = await Future.wait([
+        NativeBridge.loadImage(widget.path, _previewSide),
+        NativeBridge.readMetadata(widget.path),
+      ]);
+      _original = results[0] as RgbaImage;
+      _meta = results[1] as PhotoMetadata;
+      await _render();
+    } catch (e) {
+      if (mounted) setState(() => _error = S.openFailed);
+    }
+  }
+
+  /// Applies the regions to a copy of the preview pixels and shows the result.
+  Future<void> _render() async {
+    final src = _original;
+    if (src == null) return;
+    final gen = ++_renderGen;
+    final regions = List<Region>.of(_regions);
+    final Uint8List px = regions.isEmpty
+        ? src.rgba
+        : await redactCopy(src.rgba, src.width, src.height, regions);
+    final completer = Completer<ui.Image>();
+    ui.decodeImageFromPixels(px, src.width, src.height, ui.PixelFormat.rgba8888, completer.complete);
+    final img = await completer.future;
+    if (!mounted || gen != _renderGen) {
+      img.dispose();
+      return;
+    }
+    final old = _shown;
+    setState(() => _shown = img);
+    old?.dispose();
+  }
+
+  void _changed() {
+    setState(() {});
+    _render();
+  }
+
+  // ------------------------------------------------------------------ actions
+
+  Future<void> _findFaces() async {
+    setState(() => _findingFaces = true);
+    try {
+      final faces = await NativeBridge.detectFaces(widget.path);
+      final fresh = faces.where((f) => !_regions.any((r) => r.auto && r.rect.overlaps(f.deflate(0.01))));
+      for (final f in fresh) {
+        _regions.add(Region(f, _style, auto: true));
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(faces.isEmpty ? S.facesNone : S.facesFound(faces.length))),
+      );
+      _changed();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(S.facesFailed)));
+      }
+    } finally {
+      if (mounted) setState(() => _findingFaces = false);
+    }
+  }
+
+  void _setStyle(RedactStyle s) {
+    _style = s;
+    final i = _selected;
+    if (i != null && i < _regions.length) {
+      _regions[i] = _regions[i].copyWith(style: s);
+      _changed();
+    } else {
+      setState(() {});
+    }
+  }
+
+  void _deleteSelected() {
+    final i = _selected;
+    if (i == null || i >= _regions.length) return;
+    _regions.removeAt(i);
+    _selected = null;
+    _changed();
+  }
+
+  void _undo() {
+    if (_regions.isEmpty) return;
+    _regions.removeLast();
+    _selected = null;
+    _changed();
+  }
+
+  Future<void> _export({required bool share}) async {
+    if (_working) return;
+    setState(() => _working = true);
+    try {
+      final result = await Scrubber.scrub(widget.path, _regions, widget.settings);
+      if (share) {
+        await Scrubber.share([result]);
+      } else {
+        final ok = await Scrubber.save(result);
+        if (!mounted) return;
+        if (!ok) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(S.saveFailed)));
+          return;
+        }
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(S.savedVerified)));
+      }
+      if (!result.verifiedClean && mounted) {
+        await showDialog<void>(
+          context: context,
+          builder: (c) => AlertDialog(
+            title: Text(S.verifyWarnTitle),
+            content: Text(S.verifyWarnText(result.after.fields.map((f) => f.label).join(', '))),
+            actions: [TextButton(onPressed: () => Navigator.pop(c), child: Text(S.ok))],
+          ),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(S.saveFailed)));
+      }
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
+  // ------------------------------------------------------------------ gestures
+
+  Offset _norm(Offset local, Size size) =>
+      Offset((local.dx / size.width).clamp(0.0, 1.0), (local.dy / size.height).clamp(0.0, 1.0));
+
+  void _tap(Offset p) {
+    int? hit;
+    for (var i = _regions.length - 1; i >= 0; i--) {
+      if (_regions[i].contains(p)) {
+        hit = i;
+        break;
+      }
+    }
+    setState(() {
+      _selected = hit;
+      if (hit != null) _style = _regions[hit].style;
+    });
+  }
+
+  void _endDrag() {
+    final a = _dragStart, b = _dragNow;
+    _dragStart = null;
+    _dragNow = null;
+    if (a == null || b == null) {
+      setState(() {});
+      return;
+    }
+    final r = Region.fromPoints(a, b, _style);
+    if (r.isTiny) {
+      setState(() {});
+      return;
+    }
+    _regions.add(r);
+    _selected = _regions.length - 1;
+    _changed();
+  }
+
+  // ------------------------------------------------------------------ UI
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(S.editTitle),
+        actions: [
+          IconButton(
+            tooltip: S.undo,
+            onPressed: _regions.isEmpty ? null : _undo,
+            icon: Icon(Icons.undo),
+          ),
+          IconButton(
+            tooltip: S.metaTitle,
+            onPressed: _meta == null ? null : () => showMetadataSheet(context, _meta!),
+            icon: Icon(Icons.info_outline),
+          ),
+        ],
+      ),
+      body: _error != null
+          ? Center(child: Padding(padding: EdgeInsets.all(24), child: Text(_error!)))
+          : _shown == null
+              ? Center(child: CircularProgressIndicator())
+              : SafeArea(
+                  child: Column(
+                    children: [
+                      MetadataBanner(meta: _meta!, onTap: () => showMetadataSheet(context, _meta!)),
+                      Expanded(child: _canvas(scheme)),
+                      _toolbar(scheme),
+                      _actions(),
+                    ],
+                  ),
+                ),
+    );
+  }
+
+  Widget _canvas(ColorScheme scheme) {
+    final img = _shown!;
+    return Container(
+      color: scheme.surfaceContainerHighest,
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final fit = applyBoxFit(
+            BoxFit.contain,
+            Size(img.width.toDouble(), img.height.toDouble()),
+            box.biggest,
+          ).destination;
+          return InteractiveViewer(
+            panEnabled: !_drawMode,
+            scaleEnabled: !_drawMode,
+            maxScale: 8,
+            child: Center(
+              child: SizedBox(
+                width: fit.width,
+                height: fit.height,
+                child: GestureDetector(
+                  onTapUp: (d) => _tap(_norm(d.localPosition, fit)),
+                  onPanStart: _drawMode
+                      ? (d) => setState(() {
+                          _dragStart = _norm(d.localPosition, fit);
+                          _dragNow = _dragStart;
+                        })
+                      : null,
+                  onPanUpdate: _drawMode
+                      ? (d) => setState(() => _dragNow = _norm(d.localPosition, fit))
+                      : null,
+                  onPanEnd: _drawMode ? (_) => _endDrag() : null,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      RawImage(image: img, fit: BoxFit.fill),
+                      CustomPaint(
+                        painter: _OverlayPainter(
+                          regions: _regions,
+                          selected: _selected,
+                          dragStart: _dragStart,
+                          dragNow: _dragNow,
+                          color: scheme.primary,
+                          selectedColor: scheme.tertiary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _toolbar(ColorScheme scheme) {
+    final hasSel = _selected != null;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(12, 8, 12, 0),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              SegmentedButton<bool>(
+                showSelectedIcon: false,
+                segments: [
+                  ButtonSegment(value: true, icon: Icon(Icons.crop_free), tooltip: S.modeDraw),
+                  ButtonSegment(value: false, icon: Icon(Icons.pan_tool_outlined), tooltip: S.modeMove),
+                ],
+                selected: {_drawMode},
+                onSelectionChanged: (s) => setState(() => _drawMode = s.first),
+              ),
+              SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _findingFaces ? null : _findFaces,
+                  icon: _findingFaces
+                      ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                      : Icon(Icons.face_retouching_off),
+                  label: Text(S.findFaces, overflow: TextOverflow.ellipsis),
+                ),
+              ),
+              if (hasSel)
+                IconButton(
+                  tooltip: S.deleteArea,
+                  onPressed: _deleteSelected,
+                  icon: Icon(Icons.delete_outline, color: scheme.error),
+                ),
+            ],
+          ),
+          SizedBox(height: 8),
+          StyleSelector(value: _style, onChanged: _setStyle),
+          SizedBox(height: 4),
+          Text(
+            _regions.isEmpty ? (_drawMode ? S.hintDraw : S.hintMove) : (hasSel ? S.hintSelected : S.hintTapToSelect),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+            textAlign: TextAlign.center,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _actions() => Padding(
+    padding: EdgeInsets.fromLTRB(12, 8, 12, 12),
+    child: Row(
+      children: [
+        Expanded(
+          child: OutlinedButton.icon(
+            onPressed: _working ? null : () => _export(share: true),
+            icon: Icon(Icons.share_outlined),
+            label: Text(S.shareClean),
+          ),
+        ),
+        SizedBox(width: 12),
+        Expanded(
+          child: FilledButton.icon(
+            onPressed: _working ? null : () => _export(share: false),
+            icon: _working
+                ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : Icon(Icons.save_alt),
+            label: Text(S.saveClean),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// Outlines of the marked areas and the rectangle being drawn.
+class _OverlayPainter extends CustomPainter {
+  final List<Region> regions;
+  final int? selected;
+  final Offset? dragStart;
+  final Offset? dragNow;
+  final Color color;
+  final Color selectedColor;
+
+  _OverlayPainter({
+    required this.regions,
+    required this.selected,
+    required this.dragStart,
+    required this.dragNow,
+    required this.color,
+    required this.selectedColor,
+  });
+
+  Rect _px(Rect r, Size s) => Rect.fromLTRB(r.left * s.width, r.top * s.height, r.right * s.width, r.bottom * s.height);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final line = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5
+      ..color = color.withValues(alpha: 0.9);
+    final sel = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..color = selectedColor;
+    for (var i = 0; i < regions.length; i++) {
+      canvas.drawRect(_px(regions[i].rect, size), i == selected ? sel : line);
+    }
+    final a = dragStart, b = dragNow;
+    if (a != null && b != null) {
+      final r = _px(Rect.fromPoints(a, b), size);
+      canvas.drawRect(r, Paint()..color = color.withValues(alpha: 0.25));
+      canvas.drawRect(r, sel);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_OverlayPainter old) => true;
+}
