@@ -140,6 +140,32 @@ class _EditorScreenState extends State<EditorScreen> {
     _changed();
   }
 
+  /// Removes every marked area; the snack bar can bring them back.
+  void _clearAll() {
+    if (_regions.isEmpty) return;
+    final removed = List<Region>.of(_regions);
+    _regions.clear();
+    _selected = null;
+    _changed();
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(S.clearedAll(removed.length)),
+        action: SnackBarAction(
+          label: S.undo,
+          onPressed: () {
+            if (!mounted) return;
+            _regions
+              ..clear()
+              ..addAll(removed);
+            _changed();
+          },
+        ),
+      ),
+    );
+  }
+
   void _undo() {
     if (_regions.isEmpty) return;
     _regions.removeLast();
@@ -234,6 +260,11 @@ class _EditorScreenState extends State<EditorScreen> {
             icon: Icon(Icons.undo),
           ),
           IconButton(
+            tooltip: S.clearAll,
+            onPressed: _regions.isEmpty ? null : _clearAll,
+            icon: Icon(Icons.layers_clear_outlined),
+          ),
+          IconButton(
             tooltip: S.metaTitle,
             onPressed: _meta == null ? null : () => showMetadataSheet(context, _meta!),
             icon: Icon(Icons.info_outline),
@@ -319,18 +350,21 @@ class _EditorScreenState extends State<EditorScreen> {
       padding: EdgeInsets.fromLTRB(12, 8, 12, 0),
       child: Column(
         children: [
+          // What a finger drag on the photo does: mark a new area, or move / zoom the photo.
+          SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<bool>(
+              segments: [
+                ButtonSegment(value: true, icon: Icon(Icons.crop_free), label: Text(S.modeDraw)),
+                ButtonSegment(value: false, icon: Icon(Icons.zoom_in), label: Text(S.modeMove)),
+              ],
+              selected: {_drawMode},
+              onSelectionChanged: (s) => setState(() => _drawMode = s.first),
+            ),
+          ),
+          SizedBox(height: 8),
           Row(
             children: [
-              SegmentedButton<bool>(
-                showSelectedIcon: false,
-                segments: [
-                  ButtonSegment(value: true, icon: Icon(Icons.crop_free), tooltip: S.modeDraw),
-                  ButtonSegment(value: false, icon: Icon(Icons.pan_tool_outlined), tooltip: S.modeMove),
-                ],
-                selected: {_drawMode},
-                onSelectionChanged: (s) => setState(() => _drawMode = s.first),
-              ),
-              SizedBox(width: 8),
               Expanded(
                 child: OutlinedButton.icon(
                   onPressed: _findingFaces ? null : _findFaces,

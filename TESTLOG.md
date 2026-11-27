@@ -11,11 +11,18 @@
 - [x] Batch: 2 photos listed with metadata icons, *Save all* wrote 2 files.
 - [x] Settings screen renders.
 
-## Phone (to do)
-- [ ] Real camera photo with location: location is shown, saved copy has none.
-- [ ] *Find faces* on a real photo with people.
-- [ ] Gallery → Share → Photo Scrub (one photo and several photos).
-- [ ] Share the cleaned photo to a messaging app.
-- [ ] Pixelate style, zoom/move mode, undo, delete area.
-- [ ] Large photo (50 MP or more) does not crash.
-- [ ] Turkish language and tour.
+## Phone, v1.0.0 (user test)
+- [x] Real camera photo with location: location shown, saved copy clean.
+- [ ] *Find faces*: finds faces, but sometimes marks a wall as a face. Fixed in 1.0.1.
+- [x] Gallery → Share → Photo Scrub (one and several photos).
+- [x] Share the cleaned photo to a messaging app.
+- [x] Pixelate style, undo, delete area.
+- [x] Large photo does not crash.
+- [x] Turkish language and tour.
+- Feedback: no "clear all" option; the two icon-only buttons next to *Find faces* were unclear.
+
+## 1.0.1 changes
+- Face detection: higher confidence threshold, tiny hits ignored, and each hit must show detail and skin color (skin check skipped for black-and-white photos).
+- New *Clear all areas* button in the editor toolbar, with *Undo* in the snack bar.
+- Draw / zoom mode buttons now have labels (*Mark*, *Zoom / move*) on their own row.
+- Emulator: Turkish layout fits, clear all + undo work. Phone: to retest *Find faces*.

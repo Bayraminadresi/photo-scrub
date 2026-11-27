@@ -10,7 +10,7 @@ class S {
   static String _t(String en, String tr) => lang == AppLang.tr ? tr : en;
 
   static const String appName = 'Photo Scrub';
-  static const String appVersion = '1.0.0';
+  static const String appVersion = '1.0.1';
   static const String githubUrl = 'https://github.com/Bayraminadresi/photo-scrub';
   static const String license = 'MIT';
 
@@ -45,15 +45,22 @@ class S {
   static String get editTitle => _t('Clean photo', 'Fotoğrafı temizle');
   static String get openFailed => _t('This photo could not be opened.', 'Bu fotoğraf açılamadı.');
   static String get undo => _t('Undo', 'Geri al');
-  static String get modeDraw => _t('Mark areas', 'Alan işaretle');
-  static String get modeMove => _t('Move and zoom', 'Kaydır ve yakınlaştır');
+  static String get modeDraw => _t('Mark', 'İşaretle');
+  static String get modeMove => _t('Zoom / move', 'Yakınlaştır / kaydır');
+  static String get clearAll => _t('Clear all areas', 'Tüm alanları temizle');
+  static String clearedAll(int n) => _t(
+      n == 1 ? '1 area removed' : '$n areas removed',
+      '$n alan kaldırıldı');
   static String get findFaces => _t('Find faces', 'Yüzleri bul');
   static String facesFound(int n) => _t(
-      n == 1 ? '1 face found and hidden' : '$n faces found and hidden',
-      '$n yüz bulundu ve gizlendi');
+      n == 1 ? '1 face found and hidden. ' : '$n faces found and hidden. ',
+      '$n yüz bulundu ve gizlendi. ') + facesCheck;
   static String get facesNone => _t(
       'No faces found. Mark them by hand with your finger.',
       'Yüz bulunamadı. Parmağınla elle işaretle.');
+  static String get facesCheck => _t(
+      'Check the result: tap a wrong area to remove it, and mark missed faces by hand.',
+      'Sonucu kontrol et: yanlış alana dokunup kaldır, kaçan yüzleri elle işaretle.');
   static String get facesFailed => _t('Face detection failed', 'Yüz bulma başarısız oldu');
   static String get deleteArea => _t('Remove area', 'Alanı kaldır');
   static String get hintDraw => _t(
