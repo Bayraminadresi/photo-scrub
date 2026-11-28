@@ -90,6 +90,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
               },
             ),
           ),
+          _header(S.appearance),
+          _block(
+            S.theme,
+            SegmentedButton<ThemeMode>(
+              segments: [
+                ButtonSegment(value: ThemeMode.system, icon: Icon(Icons.brightness_auto_outlined), label: Text(S.themeSystem)),
+                ButtonSegment(value: ThemeMode.light, icon: Icon(Icons.light_mode_outlined), label: Text(S.themeLight)),
+                ButtonSegment(value: ThemeMode.dark, icon: Icon(Icons.dark_mode_outlined), label: Text(S.themeDark)),
+              ],
+              selected: {_s.themeMode},
+              onSelectionChanged: (v) async {
+                await _s.setThemeMode(v.first);
+                widget.onLanguageChanged();
+                setState(() {});
+              },
+            ),
+          ),
           _header(S.output),
           _block(
             S.fileType,

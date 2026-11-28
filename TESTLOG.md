@@ -31,3 +31,7 @@
 - Removed the Mark / Zoom mode buttons. One finger always marks an area; two fingers zoom and move the photo.
 - *Clear all* is now next to *Find faces* (with *Undo* in the snack bar); the same button in the top bar was removed.
 - Emulator: new layout and one-finger marking checked. Phone: to test two-finger zoom.
+
+## 1.0.3 changes (user request)
+- Settings → Appearance → Theme: System / Light / Dark. Saved and applied right away.
+- Emulator: switching to Light changes the app at once and is kept after restarting the app.

@@ -26,7 +26,7 @@ class PhotoScrubApp extends StatefulWidget {
 }
 
 class _PhotoScrubAppState extends State<PhotoScrubApp> {
-  /// Rebuilds the whole app after a language change.
+  /// Rebuilds the whole app after a language or theme change.
   void _refresh() => setState(() {});
 
   ThemeData _theme(Brightness b) => ThemeData(
@@ -41,7 +41,7 @@ class _PhotoScrubAppState extends State<PhotoScrubApp> {
       navigatorKey: navigatorKey,
       title: S.appName,
       debugShowCheckedModeBanner: false,
-      themeMode: ThemeMode.system,
+      themeMode: settings.themeMode,
       theme: _theme(Brightness.light),
       darkTheme: _theme(Brightness.dark),
       home: settings.onboardingDone

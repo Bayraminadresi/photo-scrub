@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart' show ThemeMode;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/redaction.dart';
@@ -12,6 +13,7 @@ class SettingsService {
   static const _kFormat = 'output_format';
   static const _kMaxSide = 'output_max_side';
   static const _kStyle = 'default_style';
+  static const _kTheme = 'theme_mode';
 
   /// Longest side of the saved photo. Larger originals are scaled down.
   static const List<int> sizes = [4096, 2048, 1280];
@@ -21,11 +23,15 @@ class SettingsService {
   OutputFormat _format = OutputFormat.jpg;
   int _maxSide = 4096;
   RedactStyle _style = RedactStyle.blur;
+  ThemeMode _theme = ThemeMode.system;
 
   bool get onboardingDone => _onboardingDone;
   OutputFormat get format => _format;
   int get maxSide => _maxSide;
   RedactStyle get defaultStyle => _style;
+
+  /// Follow the phone, or always light / always dark.
+  ThemeMode get themeMode => _theme;
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -36,6 +42,8 @@ class SettingsService {
     final side = prefs.getInt(_kMaxSide) ?? 4096;
     _maxSide = sizes.contains(side) ? side : 4096;
     _style = RedactStyle.fromName(prefs.getString(_kStyle));
+    final theme = prefs.getString(_kTheme);
+    _theme = ThemeMode.values.firstWhere((m) => m.name == theme, orElse: () => ThemeMode.system);
   }
 
   /// Also switches [S.lang] so new builds use the chosen language.
@@ -57,6 +65,11 @@ class SettingsService {
   Future<void> setMaxSide(int value) async {
     _maxSide = value;
     await _prefs?.setInt(_kMaxSide, value);
+  }
+
+  Future<void> setThemeMode(ThemeMode value) async {
+    _theme = value;
+    await _prefs?.setString(_kTheme, value.name);
   }
 
   Future<void> setDefaultStyle(RedactStyle value) async {

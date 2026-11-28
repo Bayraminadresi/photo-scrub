@@ -26,7 +26,7 @@ Photos secretly carry more than the picture: the exact place they were taken, yo
 - **Many photos at once**: clean a whole selection and save or share it in one tap.
 - Open photos from the app, or send them from your gallery with *Share → Photo Scrub*.
 - Save as JPG or PNG. Your original photo is never changed.
-- English and Turkish, light and dark theme.
+- English and Turkish. Light, dark or system theme, chosen in Settings.
 
 > Tip: for text such as phone numbers or names, *Black box* is the safest choice.
 

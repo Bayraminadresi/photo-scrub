@@ -10,7 +10,7 @@ class S {
   static String _t(String en, String tr) => lang == AppLang.tr ? tr : en;
 
   static const String appName = 'Photo Scrub';
-  static const String appVersion = '1.0.2';
+  static const String appVersion = '1.0.3';
   static const String githubUrl = 'https://github.com/Bayraminadresi/photo-scrub';
   static const String license = 'MIT';
 
@@ -186,6 +186,11 @@ class S {
       _t('$n could not be verified, please check them.', '$n tanesi doğrulanamadı, kontrol et.');
 
   // Settings
+  static String get appearance => _t('Appearance', 'Görünüm');
+  static String get theme => _t('Theme', 'Tema');
+  static String get themeSystem => _t('System', 'Sistem');
+  static String get themeLight => _t('Light', 'Açık');
+  static String get themeDark => _t('Dark', 'Koyu');
   static String get output => _t('Saved photos', 'Kaydedilen fotoğraflar');
   static String get fileType => _t('File type', 'Dosya türü');
   static String get maxSize => _t('Maximum size (longer side)', 'En büyük boyut (uzun kenar)');
