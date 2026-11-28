@@ -26,3 +26,8 @@
 - New *Clear all areas* button in the editor toolbar, with *Undo* in the snack bar.
 - Draw / zoom mode buttons now have labels (*Mark*, *Zoom / move*) on their own row.
 - Emulator: Turkish layout fits, clear all + undo work. Phone: to retest *Find faces*.
+
+## 1.0.2 changes (user request)
+- Removed the Mark / Zoom mode buttons. One finger always marks an area; two fingers zoom and move the photo.
+- *Clear all* is now next to *Find faces* (with *Undo* in the snack bar); the same button in the top bar was removed.
+- Emulator: new layout and one-finger marking checked. Phone: to test two-finger zoom.

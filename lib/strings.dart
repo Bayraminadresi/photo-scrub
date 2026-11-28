@@ -10,7 +10,7 @@ class S {
   static String _t(String en, String tr) => lang == AppLang.tr ? tr : en;
 
   static const String appName = 'Photo Scrub';
-  static const String appVersion = '1.0.1';
+  static const String appVersion = '1.0.2';
   static const String githubUrl = 'https://github.com/Bayraminadresi/photo-scrub';
   static const String license = 'MIT';
 
@@ -45,9 +45,7 @@ class S {
   static String get editTitle => _t('Clean photo', 'Fotoğrafı temizle');
   static String get openFailed => _t('This photo could not be opened.', 'Bu fotoğraf açılamadı.');
   static String get undo => _t('Undo', 'Geri al');
-  static String get modeDraw => _t('Mark', 'İşaretle');
-  static String get modeMove => _t('Zoom / move', 'Yakınlaştır / kaydır');
-  static String get clearAll => _t('Clear all areas', 'Tüm alanları temizle');
+  static String get clearAll => _t('Clear all', 'Tümünü sil');
   static String clearedAll(int n) => _t(
       n == 1 ? '1 area removed' : '$n areas removed',
       '$n alan kaldırıldı');
@@ -64,9 +62,8 @@ class S {
   static String get facesFailed => _t('Face detection failed', 'Yüz bulma başarısız oldu');
   static String get deleteArea => _t('Remove area', 'Alanı kaldır');
   static String get hintDraw => _t(
-      'Drag over anything you want to hide: faces, plates, names, numbers.',
-      'Gizlemek istediğin yerin üstünden parmağını sürükle: yüz, plaka, isim, numara.');
-  static String get hintMove => _t('Pinch to zoom, drag to move.', 'Yakınlaştırmak için iki parmak, kaydırmak için sürükle.');
+      'Drag one finger over anything you want to hide. Use two fingers to zoom.',
+      'Gizlemek istediğin yerin üstünden tek parmakla sürükle. Yakınlaştırmak için iki parmak kullan.');
   static String get hintTapToSelect => _t('Tap an area to change or remove it.', 'Değiştirmek ya da kaldırmak için bir alana dokun.');
   static String get hintSelected => _t('Pick a style for the selected area.', 'Seçili alan için bir stil seç.');
   static String get styleBlur => _t('Blur', 'Bulanık');

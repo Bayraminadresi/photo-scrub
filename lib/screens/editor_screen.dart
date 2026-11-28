@@ -37,9 +37,17 @@ class _EditorScreenState extends State<EditorScreen> {
   final List<Region> _regions = [];
   int? _selected;
   late RedactStyle _style = widget.settings.defaultStyle;
-  bool _drawMode = true;
   Offset? _dragStart;
   Offset? _dragNow;
+
+  /// Zoom of the photo view (viewport coordinates). One finger marks, two fingers zoom and move.
+  Matrix4 _view = Matrix4.identity();
+  Matrix4 _zoomStartView = Matrix4.identity();
+  Offset _zoomStartFocal = Offset.zero;
+  bool _zooming = false;
+
+  /// After a two-finger gesture, ignore the remaining finger until all fingers are up.
+  bool _waitForAllUp = false;
 
   bool _findingFaces = false;
   bool _working = false;
@@ -245,6 +253,27 @@ class _EditorScreenState extends State<EditorScreen> {
     _changed();
   }
 
+  void _startZoom(Offset focal) {
+    _zooming = true;
+    _zoomStartView = _view.clone();
+    _zoomStartFocal = focal;
+    // A second finger turns a started mark into a zoom.
+    setState(() {
+      _dragStart = null;
+      _dragNow = null;
+    });
+  }
+
+  void _zoomTo(Offset focal, double scale) {
+    final start = _zoomStartView.getMaxScaleOnAxis();
+    final s = (start * scale).clamp(1.0, 8.0) / start;
+    final m = Matrix4.identity()
+      ..translateByDouble(focal.dx, focal.dy, 0, 1)
+      ..scaleByDouble(s, s, 1, 1)
+      ..translateByDouble(-_zoomStartFocal.dx, -_zoomStartFocal.dy, 0, 1);
+    setState(() => _view = m..multiply(_zoomStartView));
+  }
+
   // ------------------------------------------------------------------ UI
 
   @override
@@ -258,11 +287,6 @@ class _EditorScreenState extends State<EditorScreen> {
             tooltip: S.undo,
             onPressed: _regions.isEmpty ? null : _undo,
             icon: Icon(Icons.undo),
-          ),
-          IconButton(
-            tooltip: S.clearAll,
-            onPressed: _regions.isEmpty ? null : _clearAll,
-            icon: Icon(Icons.layers_clear_outlined),
           ),
           IconButton(
             tooltip: S.metaTitle,
@@ -299,42 +323,79 @@ class _EditorScreenState extends State<EditorScreen> {
             Size(img.width.toDouble(), img.height.toDouble()),
             box.biggest,
           ).destination;
-          return InteractiveViewer(
-            panEnabled: !_drawMode,
-            scaleEnabled: !_drawMode,
-            maxScale: 8,
-            child: Center(
-              child: SizedBox(
-                width: fit.width,
-                height: fit.height,
-                child: GestureDetector(
-                  onTapUp: (d) => _tap(_norm(d.localPosition, fit)),
-                  onPanStart: _drawMode
-                      ? (d) => setState(() {
-                          _dragStart = _norm(d.localPosition, fit);
-                          _dragNow = _dragStart;
-                        })
-                      : null,
-                  onPanUpdate: _drawMode
-                      ? (d) => setState(() => _dragNow = _norm(d.localPosition, fit))
-                      : null,
-                  onPanEnd: _drawMode ? (_) => _endDrag() : null,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      RawImage(image: img, fit: BoxFit.fill),
-                      CustomPaint(
-                        painter: _OverlayPainter(
-                          regions: _regions,
-                          selected: _selected,
-                          dragStart: _dragStart,
-                          dragNow: _dragNow,
-                          color: scheme.primary,
-                          selectedColor: scheme.tertiary,
-                        ),
+          final origin = Offset((box.maxWidth - fit.width) / 2, (box.maxHeight - fit.height) / 2);
+          Offset toImage(Offset viewport) {
+            final p = MatrixUtils.transformPoint(Matrix4.inverted(_view), viewport);
+            return _norm(p - origin, fit);
+          }
+
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapUp: (d) => _tap(toImage(d.localPosition)),
+            onScaleStart: (d) {
+              if (_waitForAllUp) return;
+              if (d.pointerCount >= 2) {
+                _startZoom(d.localFocalPoint);
+              } else {
+                setState(() {
+                  _dragStart = toImage(d.localFocalPoint);
+                  _dragNow = _dragStart;
+                });
+              }
+            },
+            onScaleUpdate: (d) {
+              if (_waitForAllUp) return;
+              if (d.pointerCount >= 2 && !_zooming) _startZoom(d.localFocalPoint);
+              if (_zooming) {
+                _zoomTo(d.localFocalPoint, d.scale);
+              } else if (_dragStart != null) {
+                setState(() => _dragNow = toImage(d.localFocalPoint));
+              }
+            },
+            onScaleEnd: (d) {
+              if (_zooming || _waitForAllUp) {
+                _zooming = false;
+                _waitForAllUp = d.pointerCount > 0;
+                if (_view.getMaxScaleOnAxis() <= 1.01) setState(() => _view = Matrix4.identity());
+                return;
+              }
+              if (d.pointerCount == 0) {
+                _endDrag();
+              } else {
+                setState(() {
+                  _dragStart = null;
+                  _dragNow = null;
+                });
+              }
+            },
+            child: ClipRect(
+              child: Transform(
+                transform: _view,
+                child: Stack(
+                  children: [
+                    Positioned(
+                      left: origin.dx,
+                      top: origin.dy,
+                      width: fit.width,
+                      height: fit.height,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          RawImage(image: img, fit: BoxFit.fill),
+                          CustomPaint(
+                            painter: _OverlayPainter(
+                              regions: _regions,
+                              selected: _selected,
+                              dragStart: _dragStart,
+                              dragNow: _dragNow,
+                              color: scheme.primary,
+                              selectedColor: scheme.tertiary,
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -350,19 +411,6 @@ class _EditorScreenState extends State<EditorScreen> {
       padding: EdgeInsets.fromLTRB(12, 8, 12, 0),
       child: Column(
         children: [
-          // What a finger drag on the photo does: mark a new area, or move / zoom the photo.
-          SizedBox(
-            width: double.infinity,
-            child: SegmentedButton<bool>(
-              segments: [
-                ButtonSegment(value: true, icon: Icon(Icons.crop_free), label: Text(S.modeDraw)),
-                ButtonSegment(value: false, icon: Icon(Icons.zoom_in), label: Text(S.modeMove)),
-              ],
-              selected: {_drawMode},
-              onSelectionChanged: (s) => setState(() => _drawMode = s.first),
-            ),
-          ),
-          SizedBox(height: 8),
           Row(
             children: [
               Expanded(
@@ -372,6 +420,14 @@ class _EditorScreenState extends State<EditorScreen> {
                       ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                       : Icon(Icons.face_retouching_off),
                   label: Text(S.findFaces, overflow: TextOverflow.ellipsis),
+                ),
+              ),
+              SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _regions.isEmpty ? null : _clearAll,
+                  icon: Icon(Icons.layers_clear_outlined),
+                  label: Text(S.clearAll, overflow: TextOverflow.ellipsis),
                 ),
               ),
               if (hasSel)
@@ -386,7 +442,7 @@ class _EditorScreenState extends State<EditorScreen> {
           StyleSelector(value: _style, onChanged: _setStyle),
           SizedBox(height: 4),
           Text(
-            _regions.isEmpty ? (_drawMode ? S.hintDraw : S.hintMove) : (hasSel ? S.hintSelected : S.hintTapToSelect),
+            _regions.isEmpty ? S.hintDraw : (hasSel ? S.hintSelected : S.hintTapToSelect),
             style: Theme.of(context).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
             textAlign: TextAlign.center,
           ),
