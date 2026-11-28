@@ -1,7 +1,7 @@
 name: photo_scrub
 description: "Photo Scrub: remove hidden data from photos and blur faces, fully offline."
 publish_to: 'none'
-version: 1.0.3+4
+version: 1.0.4+5
 
 environment:
   sdk: ^3.14.0
@@ -10,7 +10,6 @@ dependencies:
   flutter:
     sdk: flutter
   image_picker: ^1.2.4
-  material_ui: ^1.1.0
   path: ^1.9.1
   path_provider: ^2.1.6
   share_plus: ^13.3.1

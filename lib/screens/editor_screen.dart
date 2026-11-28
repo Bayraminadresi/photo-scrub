@@ -14,12 +14,37 @@ import '../strings.dart';
 import '../widgets/metadata_sheet.dart';
 import '../widgets/style_selector.dart';
 
+/// What the editor hands back to the batch list when it closes.
+class EditorResult {
+  final List<Region> regions;
+
+  /// The photo was saved with exactly these regions, so "Save all" can skip it.
+  final bool saved;
+
+  /// The marks were changed in this visit.
+  final bool changed;
+
+  const EditorResult(this.regions, {required this.saved, required this.changed});
+}
+
 /// One photo: see its hidden data, mark areas to hide, then save or share a clean copy.
 class EditorScreen extends StatefulWidget {
   final String path;
   final SettingsService settings;
 
-  const EditorScreen({super.key, required this.path, required this.settings});
+  /// Areas marked earlier (when reopened from the batch list).
+  final List<Region> initialRegions;
+
+  /// Opened from the batch list: the marks are kept there, so leaving needs no warning.
+  final bool fromBatch;
+
+  const EditorScreen({
+    super.key,
+    required this.path,
+    required this.settings,
+    this.initialRegions = const [],
+    this.fromBatch = false,
+  });
 
   @override
   State<EditorScreen> createState() => _EditorScreenState();
@@ -34,7 +59,16 @@ class _EditorScreenState extends State<EditorScreen> {
   PhotoMetadata? _meta;
   String? _error;
 
-  final List<Region> _regions = [];
+  late final List<Region> _regions = List<Region>.of(widget.initialRegions);
+
+  /// Marks changed since the last save or share.
+  bool _dirty = false;
+
+  /// Saved to the gallery with the current marks.
+  bool _saved = false;
+
+  /// Marks were changed at any time in this visit.
+  bool _changedOnce = false;
   int? _selected;
   late RedactStyle _style = widget.settings.defaultStyle;
   Offset? _dragStart;
@@ -85,9 +119,7 @@ class _EditorScreenState extends State<EditorScreen> {
     if (src == null) return;
     final gen = ++_renderGen;
     final regions = List<Region>.of(_regions);
-    final Uint8List px = regions.isEmpty
-        ? src.rgba
-        : await redactCopy(src.rgba, src.width, src.height, regions);
+    final Uint8List px = regions.isEmpty ? src.rgba : await redactCopy(src.rgba, src.width, src.height, regions);
     final completer = Completer<ui.Image>();
     ui.decodeImageFromPixels(px, src.width, src.height, ui.PixelFormat.rgba8888, completer.complete);
     final img = await completer.future;
@@ -101,6 +133,9 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   void _changed() {
+    _dirty = true;
+    _changedOnce = true;
+    _saved = false;
     setState(() {});
     _render();
   }
@@ -116,9 +151,8 @@ class _EditorScreenState extends State<EditorScreen> {
         _regions.add(Region(f, _style, auto: true));
       }
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(faces.isEmpty ? S.facesNone : S.facesFound(faces.length))),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(faces.isEmpty ? S.facesNone : S.facesFound(faces.length))));
       _changed();
     } catch (_) {
       if (mounted) {
@@ -181,6 +215,26 @@ class _EditorScreenState extends State<EditorScreen> {
     _changed();
   }
 
+  /// Back button: hand the marks to the batch list, or warn before throwing them away.
+  Future<void> _leave() async {
+    final nav = Navigator.of(context);
+    if (!widget.fromBatch && _dirty && _regions.isNotEmpty) {
+      final discard = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: Text(S.unsavedTitle),
+          content: Text(S.unsavedText),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: Text(S.stay)),
+            TextButton(onPressed: () => Navigator.pop(c, true), child: Text(S.discard)),
+          ],
+        ),
+      );
+      if (discard != true) return;
+    }
+    nav.pop(EditorResult(List<Region>.of(_regions), saved: _saved, changed: _changedOnce));
+  }
+
   Future<void> _export({required bool share}) async {
     if (_working) return;
     setState(() => _working = true);
@@ -188,6 +242,7 @@ class _EditorScreenState extends State<EditorScreen> {
       final result = await Scrubber.scrub(widget.path, _regions, widget.settings);
       if (share) {
         await Scrubber.share([result]);
+        _dirty = false;
       } else {
         final ok = await Scrubber.save(result);
         if (!mounted) return;
@@ -195,6 +250,8 @@ class _EditorScreenState extends State<EditorScreen> {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(S.saveFailed)));
           return;
         }
+        _dirty = false;
+        _saved = true;
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(S.savedVerified)));
       }
       if (!result.verifiedClean && mounted) {
@@ -279,36 +336,40 @@ class _EditorScreenState extends State<EditorScreen> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(S.editTitle),
-        actions: [
-          IconButton(
-            tooltip: S.undo,
-            onPressed: _regions.isEmpty ? null : _undo,
-            icon: Icon(Icons.undo),
-          ),
-          IconButton(
-            tooltip: S.metaTitle,
-            onPressed: _meta == null ? null : () => showMetadataSheet(context, _meta!),
-            icon: Icon(Icons.info_outline),
-          ),
-        ],
-      ),
-      body: _error != null
-          ? Center(child: Padding(padding: EdgeInsets.all(24), child: Text(_error!)))
-          : _shown == null
-              ? Center(child: CircularProgressIndicator())
-              : SafeArea(
-                  child: Column(
-                    children: [
-                      MetadataBanner(meta: _meta!, onTap: () => showMetadataSheet(context, _meta!)),
-                      Expanded(child: _canvas(scheme)),
-                      _toolbar(scheme),
-                      _actions(),
-                    ],
-                  ),
+    return PopScope<EditorResult>(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _leave();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(S.editTitle),
+          actions: [
+            IconButton(tooltip: S.undo, onPressed: _regions.isEmpty ? null : _undo, icon: Icon(Icons.undo)),
+            IconButton(
+              tooltip: S.metaTitle,
+              onPressed: _meta == null ? null : () => showMetadataSheet(context, _meta!),
+              icon: Icon(Icons.info_outline),
+            ),
+          ],
+        ),
+        body: _error != null
+            ? Center(
+                child: Padding(padding: EdgeInsets.all(24), child: Text(_error!)),
+              )
+            : _shown == null
+            ? Center(child: CircularProgressIndicator())
+            : SafeArea(
+                child: Column(
+                  children: [
+                    MetadataBanner(meta: _meta!, onTap: () => showMetadataSheet(context, _meta!)),
+                    Expanded(child: _canvas(scheme)),
+                    _toolbar(scheme),
+                    _actions(),
+                  ],
                 ),
+              ),
+      ),
     );
   }
 

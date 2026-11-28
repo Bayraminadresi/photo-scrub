@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../models/photo_metadata.dart';
+import '../models/redaction.dart';
 import '../services/native_bridge.dart';
 import '../services/scrubber.dart';
 import '../services/settings_service.dart';
@@ -23,6 +24,12 @@ class BatchScreen extends StatefulWidget {
 
 class _BatchScreenState extends State<BatchScreen> {
   final Map<String, PhotoMetadata> _meta = {};
+
+  /// Areas marked per photo in the editor; "Save all" and "Share all" apply them too.
+  final Map<String, List<Region>> _regions = {};
+
+  /// Photos already saved from the editor with their current marks.
+  final Set<String> _saved = {};
   int? _progress;
 
   @override
@@ -43,6 +50,28 @@ class _BatchScreenState extends State<BatchScreen> {
     }
   }
 
+  Future<void> _edit(String path) async {
+    final result = await Navigator.of(context).push<EditorResult>(
+      MaterialPageRoute(
+        builder: (_) => EditorScreen(
+          path: path,
+          settings: widget.settings,
+          initialRegions: _regions[path] ?? const [],
+          fromBatch: true,
+        ),
+      ),
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      _regions[path] = result.regions;
+      if (result.saved) {
+        _saved.add(path);
+      } else if (result.changed) {
+        _saved.remove(path);
+      }
+    });
+  }
+
   int get _withLocation => _meta.values.where((m) => m.hasLocation).length;
 
   Future<void> _run({required bool share}) async {
@@ -51,13 +80,20 @@ class _BatchScreenState extends State<BatchScreen> {
     final results = <ScrubResult>[];
     var saved = 0, failed = 0, unverified = 0;
     for (final p in widget.paths) {
+      // Already saved from the editor with the same marks: do not save a second copy.
+      if (!share && _saved.contains(p)) {
+        saved++;
+        if (mounted) setState(() => _progress = _progress! + 1);
+        continue;
+      }
       try {
-        final r = await Scrubber.scrub(p, const [], widget.settings);
+        final r = await Scrubber.scrub(p, _regions[p] ?? const [], widget.settings);
         if (!r.verifiedClean) unverified++;
         if (share) {
           results.add(r);
         } else if (await Scrubber.save(r)) {
           saved++;
+          _saved.add(p);
         } else {
           failed++;
         }
@@ -133,7 +169,12 @@ class _BatchScreenState extends State<BatchScreen> {
                         ? Text(S.reading)
                         : Wrap(
                             spacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
+                              if (_saved.contains(path))
+                                Text(S.alreadySaved, style: TextStyle(color: scheme.primary))
+                              else if ((_regions[path] ?? const []).isNotEmpty)
+                                Text(S.areasHidden(_regions[path]!.length), style: TextStyle(color: scheme.primary)),
                               if (m.isEmpty) Text(S.metaNoneShort),
                               for (final c in m.categories)
                                 Icon(
@@ -144,9 +185,7 @@ class _BatchScreenState extends State<BatchScreen> {
                             ],
                           ),
                     trailing: Icon(Icons.edit_outlined),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => EditorScreen(path: path, settings: widget.settings)),
-                    ),
+                    onTap: () => _edit(path),
                   );
                 },
               ),

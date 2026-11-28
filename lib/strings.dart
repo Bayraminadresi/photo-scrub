@@ -10,7 +10,7 @@ class S {
   static String _t(String en, String tr) => lang == AppLang.tr ? tr : en;
 
   static const String appName = 'Photo Scrub';
-  static const String appVersion = '1.0.3';
+  static const String appVersion = '1.0.4';
   static const String githubUrl = 'https://github.com/Bayraminadresi/photo-scrub';
   static const String license = 'MIT';
 
@@ -75,6 +75,12 @@ class S {
   static String get savedVerified => _t(
       'Saved to Pictures/Photo Scrub. Checked: no hidden data left.',
       'Resimler/Photo Scrub klasörüne kaydedildi. Kontrol edildi: gizli bilgi kalmadı.');
+  static String get unsavedTitle => _t('Leave without saving?', 'Kaydetmeden çıkılsın mı?');
+  static String get unsavedText => _t(
+      'The areas you marked will be lost.',
+      'İşaretlediğin alanlar kaybolacak.');
+  static String get stay => _t('Stay', 'Kal');
+  static String get discard => _t('Leave', 'Çık');
   static String get verifyWarnTitle => _t('Check the result', 'Sonucu kontrol et');
   static String verifyWarnText(String fields) => _t(
       'The cleaned file still reports: $fields. Please check it before sharing.',
@@ -171,8 +177,13 @@ class S {
   static String batchSummary(int withLocation, int withMeta) => withLocation > 0
       ? _t('$withLocation of them show where they were taken. All hidden data will be removed.',
           '$withLocation tanesi nerede çekildiğini gösteriyor. Tüm gizli bilgiler silinecek.')
-      : _t('$withMeta of them carry hidden data. All of it will be removed.',
-          '$withMeta tanesi gizli bilgi taşıyor. Hepsi silinecek.');
+      : withMeta > 0
+          ? _t('$withMeta of them carry hidden data. All of it will be removed.',
+              '$withMeta tanesi gizli bilgi taşıyor. Hepsi silinecek.')
+          : _t('No hidden data found. The photos are still saved again from scratch.',
+              'Gizli bilgi bulunamadı. Fotoğraflar yine de sıfırdan yeniden kaydedilir.');
+  static String areasHidden(int n) => _t(n == 1 ? '1 area hidden' : '$n areas hidden', '$n alan gizlendi');
+  static String get alreadySaved => _t('Saved', 'Kaydedildi');
   static String batchProgress(int done, int total) => _t('Cleaning $done / $total', 'Temizleniyor $done / $total');
   static String get shareAll => _t('Share all', 'Hepsini paylaş');
   static String get saveAll => _t('Save all', 'Hepsini kaydet');

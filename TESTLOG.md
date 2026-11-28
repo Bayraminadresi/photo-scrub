@@ -35,3 +35,11 @@
 ## 1.0.3 changes (user request)
 - Settings → Appearance → Theme: System / Light / Dark. Saved and applied right away.
 - Emulator: switching to Light changes the app at once and is kept after restarting the app.
+
+## 1.0.4 changes (project review)
+- Batch: areas marked in the editor are kept and applied by *Save all* / *Share all*; photos already saved from the editor are not saved twice. Before, *Save all* saved an extra copy without the marks.
+- Leaving the editor with unsaved marks asks first (not when opened from the batch list, which keeps the marks).
+- Photos are decoded to sRGB, so wide-gamut (Display P3) photos keep their colors.
+- Batch summary no longer says "0 of them carry hidden data".
+- Removed the unused `material_ui` package.
+- Emulator: batch marks shown as "1 area hidden", saved file has the black box, "Saved" badge, leave warning with Stay / Leave. Release APK permission check OK. Not tested: a real Display P3 photo.

@@ -3,6 +3,7 @@ package io.github.bayraminadresi.photoscrub
 import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
 import android.media.FaceDetector
 import android.net.Uri
@@ -179,6 +180,9 @@ class MainActivity : FlutterActivity() {
         val bmp = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             decoder.isMutableRequired = true
+            // Wide-gamut photos (Display P3 and others) are converted to sRGB, the color space
+            // the cleaned file is written in. Without this their colors come out washed out.
+            decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
             val w = info.size.width
             val h = info.size.height
             val longest = max(w, h)
