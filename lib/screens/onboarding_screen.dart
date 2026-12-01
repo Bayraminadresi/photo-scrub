@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../services/settings_service.dart';
 import '../strings.dart';
+import '../widgets/tour_kit.dart';
 
-/// First-run tour: a language page (English by default), three feature pages and
-/// a privacy page. Also reachable from Settings.
+/// First-run tour: welcome and language, three feature pages with drawings, privacy.
+/// Also reachable from Settings.
 class OnboardingScreen extends StatefulWidget {
   final SettingsService settings;
   final VoidCallback onDone;
@@ -22,196 +24,269 @@ class OnboardingScreen extends StatefulWidget {
 }
 
 class _OnboardingScreenState extends State<OnboardingScreen> {
-  final PageController _pages = PageController();
-  int _index = 0;
-  static const int _count = 5;
+  static const MethodChannel _channel = MethodChannel('photo_scrub/native');
 
-  @override
-  void dispose() {
-    _pages.dispose();
-    super.dispose();
+  Future<void> _setLanguage(AppLang lang) async {
+    await widget.settings.setLanguage(lang);
+    widget.onLanguageChanged();
+    setState(() {});
   }
-
-  void _next() {
-    if (_index == _count - 1) {
-      widget.onDone();
-    } else {
-      _pages.nextPage(duration: Duration(milliseconds: 300), curve: Curves.easeOutCubic);
-    }
-  }
-
-  Widget _bubble(IconData icon, Color bg, Color fg, [double size = 112]) => Container(
-    width: size,
-    height: size,
-    decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
-    child: Icon(icon, size: size / 2, color: fg),
-  );
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final last = _index == _count - 1;
-    return Scaffold(
-      body: SafeArea(
-        child: Column(
+    final scheme = Theme.of(context).colorScheme;
+    return TourScaffold(
+      skipLabel: S.tourSkip,
+      nextLabel: S.tourNext,
+      startLabel: S.tourStart,
+      startIcon: Icons.photo_library_outlined,
+      onDone: widget.onDone,
+      pages: [
+        TourPageData(
+          panel: scheme.primaryContainer,
+          art: TourAppIconArt(appName: S.appName, channel: _channel),
+          title: S.welcomeTitle,
+          text: S.welcomeText,
+          extra: TourLanguageChoice<AppLang>(
+            value: S.lang,
+            options: [(AppLang.en, S.langEnglish), (AppLang.tr, S.langTurkish)],
+            onChanged: _setLanguage,
+          ),
+        ),
+        TourPageData(panel: scheme.errorContainer, art: const _HiddenDataArt(), title: S.tour1Title, text: S.tour1Text),
+        TourPageData(panel: scheme.tertiaryContainer, art: const _HideFacesArt(), title: S.tour2Title, text: S.tour2Text),
+        TourPageData(panel: scheme.secondaryContainer, art: const _CleanCopyArt(), title: S.tour3Title, text: S.tour3Text),
+        TourPageData(
+          panel: scheme.primaryContainer,
+          art: TourPrivacyArt(
+            chips: [
+              (Icons.wifi_off, S.chipNoInternet),
+              (Icons.lock_open_outlined, S.chipNoPermissions),
+              (Icons.delete_sweep_outlined, S.chipNothingKept),
+              (Icons.code, S.chipOpenSource),
+            ],
+          ),
+          title: S.privacyTitle,
+          text: S.privacyText,
+        ),
+      ],
+    );
+  }
+}
+
+// Drawings, each on a 280 x 230 canvas.
+
+/// A small landscape photo: sky, sun and two hills, with optional people in front.
+class _Photo extends StatelessWidget {
+  final double width;
+  final double height;
+  final Widget? overlay;
+  const _Photo({required this.width, required this.height, this.overlay});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: const [BoxShadow(color: Color(0x22000000), blurRadius: 12, offset: Offset(0, 5))],
+      ),
+      padding: const EdgeInsets.all(6),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(9),
+        child: Stack(
+          fit: StackFit.expand,
           children: [
-            Align(
-              alignment: Alignment.centerRight,
-              child: Padding(
-                padding: EdgeInsets.all(8),
-                child: AnimatedOpacity(
-                  opacity: last ? 0 : 1,
-                  duration: Duration(milliseconds: 200),
-                  child: TextButton(onPressed: last ? null : widget.onDone, child: Text(S.tourSkip)),
-                ),
-              ),
-            ),
-            Expanded(
-              child: PageView.builder(
-                controller: _pages,
-                itemCount: _count,
-                onPageChanged: (i) => setState(() => _index = i),
-                itemBuilder: (context, i) => switch (i) {
-                  0 => _languagePage(theme, scheme),
-                  1 => _page(theme, scheme, Icons.location_on_outlined, scheme.errorContainer,
-                      scheme.onErrorContainer, S.tour1Title, S.tour1Text),
-                  2 => _page(theme, scheme, Icons.face_retouching_off, scheme.tertiaryContainer,
-                      scheme.onTertiaryContainer, S.tour2Title, S.tour2Text),
-                  3 => _page(theme, scheme, Icons.verified_outlined, scheme.secondaryContainer,
-                      scheme.onSecondaryContainer, S.tour3Title, S.tour3Text),
-                  _ => _privacyPage(theme, scheme),
-                },
-              ),
-            ),
-            Padding(
-              padding: EdgeInsets.fromLTRB(24, 8, 24, 24),
-              child: Row(
-                children: [
-                  for (var i = 0; i < _count; i++)
-                    AnimatedContainer(
-                      duration: Duration(milliseconds: 200),
-                      margin: EdgeInsets.only(right: 6),
-                      width: i == _index ? 24 : 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        color: i == _index ? scheme.primary : scheme.outlineVariant,
-                        borderRadius: BorderRadius.circular(4),
+            const CustomPaint(painter: _LandscapePainter()),
+            ?overlay,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LandscapePainter extends CustomPainter {
+  const _LandscapePainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xFF9ED8F5));
+    canvas.drawCircle(Offset(w * 0.78, h * 0.25), h * 0.11, Paint()..color = const Color(0xFFFFD54F));
+    final back = Path()
+      ..moveTo(0, h * 0.72)
+      ..quadraticBezierTo(w * 0.28, h * 0.38, w * 0.58, h * 0.7)
+      ..lineTo(w, h * 0.62)
+      ..lineTo(w, h)
+      ..lineTo(0, h)
+      ..close();
+    canvas.drawPath(back, Paint()..color = const Color(0xFF66BB6A));
+    final front = Path()
+      ..moveTo(0, h * 0.86)
+      ..quadraticBezierTo(w * 0.55, h * 0.66, w, h * 0.84)
+      ..lineTo(w, h)
+      ..lineTo(0, h)
+      ..close();
+    canvas.drawPath(front, Paint()..color = const Color(0xFF388E3C));
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+/// A photo with the hidden data it carries: place, phone and time.
+class _HiddenDataArt extends StatelessWidget {
+  const _HiddenDataArt();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        const Positioned(left: 30, top: 34, child: _Photo(width: 170, height: 130)),
+        Positioned(
+          right: 4,
+          top: 6,
+          child: TourChip(icon: Icons.location_on, label: '41.01, 28.97', iconColor: scheme.error),
+        ),
+        Positioned(
+          right: 0,
+          top: 92,
+          child: TourChip(icon: Icons.smartphone, label: 'Pixel 8', iconColor: scheme.error),
+        ),
+        Positioned(
+          left: 72,
+          bottom: 6,
+          child: TourChip(icon: Icons.schedule, label: '14:32 · 12.05', iconColor: scheme.error),
+        ),
+      ],
+    );
+  }
+}
+
+/// People in a photo: one face pixelated, one covered with a black box.
+class _HideFacesArt extends StatelessWidget {
+  const _HideFacesArt();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Center(
+      child: _Photo(
+        width: 230,
+        height: 176,
+        overlay: CustomPaint(painter: _PeoplePainter()),
+      ),
+    );
+  }
+}
+
+class _PeoplePainter extends CustomPainter {
+  const _PeoplePainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final skin = Paint()..color = const Color(0xFFFFCC80);
+    // Two people from the shoulders up.
+    for (final (cx, shirt) in [(w * 0.32, const Color(0xFF5C6BC0)), (w * 0.7, const Color(0xFFEF5350))]) {
+      final body = RRect.fromRectAndCorners(
+        Rect.fromCenter(center: Offset(cx, h * 0.88), width: w * 0.3, height: h * 0.44),
+        topLeft: const Radius.circular(30),
+        topRight: const Radius.circular(30),
+      );
+      canvas.drawRRect(body, Paint()..color = shirt);
+      canvas.drawCircle(Offset(cx, h * 0.5), h * 0.15, skin);
+    }
+    // Left face: pixelated.
+    final cell = h * 0.075;
+    final left = w * 0.32 - cell * 2;
+    final top = h * 0.5 - cell * 2;
+    const tones = [Color(0xFFFFB74D), Color(0xFFFFCC80), Color(0xFFE0A060), Color(0xFFFFD9A0), Color(0xFF8D6E63)];
+    for (var r = 0; r < 4; r++) {
+      for (var c = 0; c < 4; c++) {
+        canvas.drawRect(
+          Rect.fromLTWH(left + c * cell, top + r * cell, cell + 0.5, cell + 0.5),
+          Paint()..color = tones[(r * 3 + c * 2) % tones.length],
+        );
+      }
+    }
+    // Right face: black box.
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(center: Offset(w * 0.7, h * 0.5), width: h * 0.34, height: h * 0.2),
+        const Radius.circular(3),
+      ),
+      Paint()..color = const Color(0xFF111111),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+/// The original with hidden data next to a clean, checked copy.
+class _CleanCopyArt extends StatelessWidget {
+  const _CleanCopyArt();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const _Photo(width: 100, height: 80),
+            const SizedBox(height: 10),
+            for (final (icon, label) in const [(Icons.location_on, 'GPS'), (Icons.smartphone, 'Model'), (Icons.schedule, '14:32')])
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(icon, size: 14, color: scheme.onSurfaceVariant),
+                    const SizedBox(width: 4),
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: scheme.onSurfaceVariant,
+                        decoration: TextDecoration.lineThrough,
+                        decorationThickness: 2,
                       ),
                     ),
-                  Spacer(),
-                  FilledButton(onPressed: _next, child: Text(last ? S.tourStart : S.tourNext)),
-                ],
+                  ],
+                ),
               ),
-            ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _page(ThemeData theme, ColorScheme scheme, IconData icon, Color bg, Color fg, String title, String text) =>
-      SingleChildScrollView(
-        padding: EdgeInsets.symmetric(horizontal: 32, vertical: 16),
-        child: Column(
+        const SizedBox(width: 12),
+        const TourArrow(),
+        const SizedBox(width: 12),
+        Stack(
+          clipBehavior: Clip.none,
           children: [
-            SizedBox(height: 40),
-            _bubble(icon, bg, fg, 140),
-            SizedBox(height: 40),
-            Text(title, textAlign: TextAlign.center, style: theme.textTheme.headlineSmall),
-            SizedBox(height: 12),
-            Text(
-              text,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyLarge?.copyWith(color: scheme.onSurfaceVariant),
+            const _Photo(width: 120, height: 96),
+            Positioned(
+              right: -10,
+              top: -10,
+              child: Container(
+                width: 40,
+                height: 40,
+                decoration: const BoxDecoration(color: Color(0xFF2E7D32), shape: BoxShape.circle),
+                child: const Icon(Icons.check, color: Colors.white, size: 26),
+              ),
             ),
           ],
         ),
-      );
-
-  Widget _privacyPage(ThemeData theme, ColorScheme scheme) {
-    final points = <(IconData, String)>[
-      (Icons.wifi_off, S.privacyNoInternet),
-      (Icons.block, S.privacyNoTracking),
-      (Icons.delete_sweep_outlined, S.privacyNothingKept),
-      (Icons.lock_open_outlined, S.privacyNoPermissions),
-      (Icons.code, S.privacyOpenSource),
-    ];
-    return SingleChildScrollView(
-      padding: EdgeInsets.symmetric(horizontal: 28, vertical: 8),
-      child: Column(
-        children: [
-          _bubble(Icons.verified_user_outlined, scheme.primaryContainer, scheme.onPrimaryContainer, 96),
-          SizedBox(height: 16),
-          Text(S.privacyTitle, textAlign: TextAlign.center, style: theme.textTheme.headlineSmall),
-          SizedBox(height: 16),
-          Card.filled(
-            margin: EdgeInsets.zero,
-            child: Padding(
-              padding: EdgeInsets.symmetric(vertical: 8),
-              child: Column(
-                children: [
-                  for (final (icon, text) in points)
-                    ListTile(
-                      dense: true,
-                      leading: Icon(icon, color: scheme.primary),
-                      title: Text(text, style: theme.textTheme.bodyMedium),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _languagePage(ThemeData theme, ColorScheme scheme) {
-    Widget option(AppLang lang, String label) {
-      final selected = S.lang == lang;
-      return Card(
-        elevation: 0,
-        color: selected ? scheme.primaryContainer : scheme.surfaceContainerHighest,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: selected ? scheme.primary : Colors.transparent, width: 2),
-        ),
-        child: ListTile(
-          contentPadding: EdgeInsets.symmetric(horizontal: 20, vertical: 6),
-          leading: Icon(
-            selected ? Icons.radio_button_checked : Icons.radio_button_off,
-            color: selected ? scheme.primary : scheme.onSurfaceVariant,
-          ),
-          title: Text(label, style: theme.textTheme.titleMedium),
-          onTap: () async {
-            await widget.settings.setLanguage(lang);
-            widget.onLanguageChanged();
-            setState(() {});
-          },
-        ),
-      );
-    }
-
-    return SingleChildScrollView(
-      padding: EdgeInsets.symmetric(horizontal: 32, vertical: 16),
-      child: Column(
-        children: [
-          SizedBox(height: 40),
-          _bubble(Icons.translate, scheme.primaryContainer, scheme.onPrimaryContainer),
-          SizedBox(height: 32),
-          Text(S.languageTitle, textAlign: TextAlign.center, style: theme.textTheme.headlineSmall),
-          SizedBox(height: 8),
-          Text(
-            S.languageText,
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodyLarge?.copyWith(color: scheme.onSurfaceVariant),
-          ),
-          SizedBox(height: 24),
-          option(AppLang.en, S.langEnglish),
-          SizedBox(height: 8),
-          option(AppLang.tr, S.langTurkish),
-        ],
-      ),
+      ],
     );
   }
 }

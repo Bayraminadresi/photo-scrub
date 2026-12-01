@@ -1,7 +1,7 @@
 name: photo_scrub
 description: "Photo Scrub: remove hidden data from photos and blur faces, fully offline."
 publish_to: 'none'
-version: 1.0.4+5
+version: 1.0.5+6
 
 environment:
   sdk: ^3.14.0

@@ -10,7 +10,7 @@ class S {
   static String _t(String en, String tr) => lang == AppLang.tr ? tr : en;
 
   static const String appName = 'Photo Scrub';
-  static const String appVersion = '1.0.4';
+  static const String appVersion = '1.0.5';
   static const String githubUrl = 'https://github.com/Bayraminadresi/photo-scrub';
   static const String license = 'MIT';
 
@@ -236,6 +236,16 @@ class S {
   static String get tour3Text => _t(
       'The new photo has no hidden data at all, and the app checks it for you. Your original stays untouched.',
       'Yeni fotoğrafta hiç gizli bilgi kalmaz ve uygulama bunu senin için kontrol eder. Orijinal fotoğrafına dokunulmaz.');
+  static String get welcomeTitle => _t('Welcome to Photo Scrub', 'Photo Scrub\'a hoş geldin');
+  static String get welcomeText =>
+      _t('Clean your photos before you share them. Choose your language:', 'Fotoğraflarını paylaşmadan önce temizle. Dilini seç:');
+  static String get privacyText => _t(
+      'Photo Scrub has no internet permission and keeps no history. Everything happens on your phone.',
+      'Photo Scrub\'ın internet izni yok ve geçmiş tutmaz. Her şey telefonunda olur.');
+  static String get chipNoInternet => _t('No internet', 'İnternet yok');
+  static String get chipNoPermissions => _t('No permissions', 'İzin yok');
+  static String get chipNothingKept => _t('Nothing kept', 'Kayıt yok');
+  static String get chipOpenSource => _t('Open source', 'Açık kaynak');
   static String get privacyTitle => _t('Your photos stay with you', 'Fotoğrafların sende kalır');
   static String get privacyNoInternet => _t(
       'No internet permission: the app cannot send anything anywhere.',
