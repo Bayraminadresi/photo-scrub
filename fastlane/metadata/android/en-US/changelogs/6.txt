@@ -1,0 +1,1 @@
+* New first-start tour: a big drawing of each feature with a short title and text, and the language choice on the welcome page.

@@ -1,0 +1,15 @@
+Photos carry more than the picture: the exact place they were taken, your phone model, the date and time. They can also show faces, number plates or names you did not mean to share. Photo Scrub removes the hidden data and hides what you choose, before you share.
+
+What you can do:
+* See the hidden data in a photo: location, device, author notes, date and camera settings.
+* Remove all of it. The photo is saved again from its pixels only, and the app reads the new file back to confirm nothing is left.
+* Hide parts of the photo: find faces automatically or mark any area with your finger, then blur, pixelate or black it out.
+* Clean many photos at once and save or share them in one tap.
+* Open photos from the app or with Share → Photo Scrub. Save as JPG or PNG; your original is never changed.
+* English and Turkish; light, dark or system theme.
+
+Privacy:
+* No internet permission and no other permissions: photos are picked with Android's own photo picker.
+* Nothing is kept: no history, temporary copies are deleted on every start.
+* No account, no ads, no analytics, no trackers. Face detection uses Android's built-in detector, not Google ML Kit.
+* Open source (MIT).
