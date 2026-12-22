@@ -45,20 +45,6 @@ class NativeBridge {
     return RgbaImage(map['width'] as int, map['height'] as int, map['rgba'] as Uint8List);
   }
 
-  static Future<List<Rect>> detectFaces(String path) async {
-    final list = await _channel.invokeListMethod<Object?>('detectFaces', {'path': path});
-    return [
-      for (final r in list ?? const [])
-        if (r is List && r.length == 4)
-          Rect.fromLTRB(
-            (r[0] as num).toDouble(),
-            (r[1] as num).toDouble(),
-            (r[2] as num).toDouble(),
-            (r[3] as num).toDouble(),
-          ),
-    ];
-  }
-
   static Future<Uint8List> encode(RgbaImage image, {required bool png, int quality = 92}) async {
     final bytes = await _channel.invokeMethod<Uint8List>('encode', {
       'rgba': image.rgba,

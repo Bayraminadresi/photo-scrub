@@ -19,12 +19,17 @@ void applyRegions(Uint8List rgba, int width, int height, List<Region> regions) {
       case RedactStyle.pixelate:
         pixelate(rgba, width, l, t, rt, b, blockSizeFor(rt - l, b - t, 10));
       case RedactStyle.blur:
-        final block = blockSizeFor(rt - l, b - t, 16);
+        // Few enough blocks that eyes, nose and mouth melt together: a face
+        // must not be recognizable, not even when the photo is made small.
+        final block = blockSizeFor(rt - l, b - t, blurBlocks);
         pixelate(rgba, width, l, t, rt, b, block);
         boxBlur(rgba, width, l, t, rt, b, math.max(1, block));
     }
   }
 }
+
+/// Blocks across the longer side of a blurred area.
+const int blurBlocks = 6;
 
 /// Runs [applyRegions] on a copy of [rgba] in a background isolate.
 /// Top-level on purpose: the closure must not capture widget state (not sendable).

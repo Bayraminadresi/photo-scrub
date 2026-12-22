@@ -1,0 +1,4 @@
+* Find faces now also looks for faces seen from the side. A small open source model inside the app does this, still fully offline.
+* Blur is much stronger.
+* Tap an area, then drag it to move it or pull a corner to resize it.
+* Undo now takes back every change: moving, resizing, style and removing.

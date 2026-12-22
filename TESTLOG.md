@@ -43,3 +43,9 @@
 - Batch summary no longer says "0 of them carry hidden data".
 - Removed the unused `material_ui` package.
 - Emulator: batch marks shown as "1 area hidden", saved file has the black box, "Saved" badge, leave warning with Stay / Leave. Release APK permission check OK. Not tested: a real Display P3 photo.
+
+## 1.0.6 changes (issue 1)
+- *Find faces* uses the YuNet model (MIT) with our own Dart code instead of Android's detector, which only knows faces from the front. Same boxes and scores as OpenCV on 8 sample pictures.
+- Blur: 6 blocks across an area instead of 16.
+- The selected area can be moved and resized; *Undo* takes back every change.
+- Release APK: no INTERNET permission. Phone: tried by the user, good.

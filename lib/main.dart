@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'screens/home_screen.dart';
@@ -10,6 +12,9 @@ final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks(['YuNet face model'], await rootBundle.loadString('assets/face/LICENSE.txt'));
+  });
   // Nothing is kept between runs: remove copies of photos from the last session.
   await TempFiles.clearAll();
   final settings = SettingsService();

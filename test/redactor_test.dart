@@ -96,6 +96,22 @@ void main() {
     expect((avg(100) - avg(400)).abs(), lessThan(40));
   });
 
+  test('blur leaves no trace of eyes and mouth in a face-sized area', () {
+    for (final size in [60, 600]) {
+      final px = Uint8List(size * size * 4)..fillRange(0, size * size * 4, 255);
+      void dark(double l, double t, double r, double b) => fillRect(
+        px, size, (l * size).round(), (t * size).round(), (r * size).round(), (b * size).round(), 0, 0, 0);
+      dark(0.27, 0.38, 0.41, 0.46);
+      dark(0.59, 0.38, 0.73, 0.46);
+      dark(0.36, 0.70, 0.64, 0.76);
+      applyRegions(px, size, size, [Region(Rect.fromLTRB(0, 0, 1, 1), RedactStyle.blur)]);
+      int at(double x, double y) => pixel(px, size, (x * size).round(), (y * size).round())[0];
+      // Eyes against the bridge of the nose, mouth against the chin: was up to 255.
+      expect((at(0.34, 0.42) - at(0.5, 0.42)).abs(), lessThan(12), reason: 'eyes at $size');
+      expect((at(0.5, 0.73) - at(0.5, 0.6)).abs(), lessThan(12), reason: 'mouth at $size');
+    }
+  });
+
   test('empty or out-of-range regions do nothing and do not crash', () {
     final px = gradient(w, h);
     final before = Uint8List.fromList(px);

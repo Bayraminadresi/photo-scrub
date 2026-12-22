@@ -15,14 +15,14 @@ Photos secretly carry more than the picture: the exact place they were taken, yo
 - **No internet access.** The app does not have Android's internet permission, so it cannot send your photos anywhere.
 - **No permissions at all.** Photos are picked with Android's own photo picker, so the app only sees the photos you choose. Saving needs no storage permission.
 - **Nothing is kept.** No history. Temporary copies are deleted every time the app starts, and app data is excluded from cloud backups.
-- **No account, no ads, no analytics, no trackers.** No Google ML Kit or other cloud libraries: face detection uses Android's built-in detector.
+- **No account, no ads, no analytics, no trackers.** No Google ML Kit or other cloud libraries: faces are found on the phone by a small open source model ([YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet), MIT) that ships inside the app. It finds where a face is, never whose face it is.
 - **Open source.** Anyone can check that the app does exactly what is described here.
 
 ## What you can do
 
 - **See the hidden data** in a photo: location, device, author notes, date and camera settings.
 - **Remove all of it.** The photo is saved again from its pixels only, and the app reads the new file back to confirm that nothing is left.
-- **Hide parts of the photo**: find faces automatically or mark any area with your finger, then choose *Blur*, *Pixelate* or *Black box*. The result cannot be undone in the saved file.
+- **Hide parts of the photo**: find faces automatically, from the front or the side, or mark any area with your finger, then move or resize the areas and choose *Blur*, *Pixelate* or *Black box*. The result cannot be undone in the saved file.
 - **Many photos at once**: clean a whole selection and save or share it in one tap.
 - Open photos from the app, or send them from your gallery with *Share → Photo Scrub*.
 - Save as JPG or PNG. Your original photo is never changed.

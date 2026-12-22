@@ -1,9 +1,10 @@
 import 'dart:async';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../image/face_net.dart';
 import '../image/redactor.dart';
 import '../models/photo_metadata.dart';
 import '../models/redaction.dart';
@@ -54,6 +55,9 @@ class _EditorScreenState extends State<EditorScreen> {
   /// Longest side of the on-screen preview. The saved file uses the full size.
   static const int _previewSide = 1600;
 
+  /// How far from a corner of the selected area a finger still holds it.
+  static const double _handleReach = 28;
+
   RgbaImage? _original;
   ui.Image? _shown;
   PhotoMetadata? _meta;
@@ -73,6 +77,16 @@ class _EditorScreenState extends State<EditorScreen> {
   late RedactStyle _style = widget.settings.defaultStyle;
   Offset? _dragStart;
   Offset? _dragNow;
+
+  /// Where the finger first touched: gestures start a little later, after some movement.
+  Offset _downAt = Offset.zero;
+
+  /// While the selected area is moved or resized: what is held, and how the area looks now.
+  Grip? _grip;
+  Region? _moved;
+
+  /// The marks before each change, for the undo button.
+  final List<List<Region>> _history = [];
 
   /// Zoom of the photo view (viewport coordinates). One finger marks, two fingers zoom and move.
   Matrix4 _view = Matrix4.identity();
@@ -132,6 +146,9 @@ class _EditorScreenState extends State<EditorScreen> {
     old?.dispose();
   }
 
+  /// Call before changing [_regions].
+  void _remember() => _history.add(List<Region>.of(_regions));
+
   void _changed() {
     _dirty = true;
     _changedOnce = true;
@@ -145,8 +162,12 @@ class _EditorScreenState extends State<EditorScreen> {
   Future<void> _findFaces() async {
     setState(() => _findingFaces = true);
     try {
-      final faces = await NativeBridge.detectFaces(widget.path);
-      final fresh = faces.where((f) => !_regions.any((r) => r.auto && r.rect.overlaps(f.deflate(0.01))));
+      final photo = _original!;
+      final model = await rootBundle.load('assets/face/yunet.bin');
+      final faces = await findFaces(model, photo.rgba, photo.width, photo.height);
+      if (!mounted) return;
+      final fresh = faces.where((f) => !_regions.any((r) => r.auto && r.rect.contains(f.center))).toList();
+      if (fresh.isNotEmpty) _remember();
       for (final f in fresh) {
         _regions.add(Region(f, _style, auto: true));
       }
@@ -167,6 +188,8 @@ class _EditorScreenState extends State<EditorScreen> {
     _style = s;
     final i = _selected;
     if (i != null && i < _regions.length) {
+      if (_regions[i].style == s) return;
+      _remember();
       _regions[i] = _regions[i].copyWith(style: s);
       _changed();
     } else {
@@ -177,6 +200,7 @@ class _EditorScreenState extends State<EditorScreen> {
   void _deleteSelected() {
     final i = _selected;
     if (i == null || i >= _regions.length) return;
+    _remember();
     _regions.removeAt(i);
     _selected = null;
     _changed();
@@ -186,6 +210,7 @@ class _EditorScreenState extends State<EditorScreen> {
   void _clearAll() {
     if (_regions.isEmpty) return;
     final removed = List<Region>.of(_regions);
+    _remember();
     _regions.clear();
     _selected = null;
     _changed();
@@ -198,9 +223,11 @@ class _EditorScreenState extends State<EditorScreen> {
           label: S.undo,
           onPressed: () {
             if (!mounted) return;
+            _remember();
             _regions
               ..clear()
               ..addAll(removed);
+            _selected = null;
             _changed();
           },
         ),
@@ -209,8 +236,11 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   void _undo() {
-    if (_regions.isEmpty) return;
-    _regions.removeLast();
+    if (_history.isEmpty) return;
+    final before = _history.removeLast();
+    _regions
+      ..clear()
+      ..addAll(before);
     _selected = null;
     _changed();
   }
@@ -305,8 +335,45 @@ class _EditorScreenState extends State<EditorScreen> {
       setState(() {});
       return;
     }
+    _remember();
     _regions.add(r);
     _selected = _regions.length - 1;
+    _changed();
+  }
+
+  /// One finger went down at [p]: hold the selected area, or start a new mark.
+  void _startDrag(Offset p, Offset now, Size view, double reach) {
+    final i = _selected;
+    final grip = i == null || i >= _regions.length ? null : _regions[i].gripAt(p, view, reach);
+    setState(() {
+      _dragStart = p;
+      _dragNow = now;
+      _grip = grip;
+      _moved = grip == null ? null : _regions[i!].dragged(grip, now - p);
+    });
+  }
+
+  void _dragTo(Offset now) {
+    setState(() {
+      _dragNow = now;
+      final grip = _grip, i = _selected;
+      if (grip != null && i != null) _moved = _regions[i].dragged(grip, now - _dragStart!);
+    });
+  }
+
+  void _dropDrag() {
+    _dragStart = null;
+    _dragNow = null;
+    _grip = null;
+    _moved = null;
+  }
+
+  void _endMove() {
+    final moved = _moved, i = _selected;
+    setState(_dropDrag);
+    if (moved == null || i == null || moved.rect == _regions[i].rect) return;
+    _remember();
+    _regions[i] = moved;
     _changed();
   }
 
@@ -314,11 +381,8 @@ class _EditorScreenState extends State<EditorScreen> {
     _zooming = true;
     _zoomStartView = _view.clone();
     _zoomStartFocal = focal;
-    // A second finger turns a started mark into a zoom.
-    setState(() {
-      _dragStart = null;
-      _dragNow = null;
-    });
+    // A second finger turns a started mark or move into a zoom.
+    setState(_dropDrag);
   }
 
   void _zoomTo(Offset focal, double scale) {
@@ -345,7 +409,7 @@ class _EditorScreenState extends State<EditorScreen> {
         appBar: AppBar(
           title: Text(S.editTitle),
           actions: [
-            IconButton(tooltip: S.undo, onPressed: _regions.isEmpty ? null : _undo, icon: Icon(Icons.undo)),
+            IconButton(tooltip: S.undo, onPressed: _history.isEmpty ? null : _undo, icon: Icon(Icons.undo)),
             IconButton(
               tooltip: S.metaTitle,
               onPressed: _meta == null ? null : () => showMetadataSheet(context, _meta!),
@@ -390,73 +454,79 @@ class _EditorScreenState extends State<EditorScreen> {
             return _norm(p - origin, fit);
           }
 
-          return GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTapUp: (d) => _tap(toImage(d.localPosition)),
-            onScaleStart: (d) {
-              if (_waitForAllUp) return;
-              if (d.pointerCount >= 2) {
-                _startZoom(d.localFocalPoint);
-              } else {
-                setState(() {
-                  _dragStart = toImage(d.localFocalPoint);
-                  _dragNow = _dragStart;
-                });
-              }
-            },
-            onScaleUpdate: (d) {
-              if (_waitForAllUp) return;
-              if (d.pointerCount >= 2 && !_zooming) _startZoom(d.localFocalPoint);
-              if (_zooming) {
-                _zoomTo(d.localFocalPoint, d.scale);
-              } else if (_dragStart != null) {
-                setState(() => _dragNow = toImage(d.localFocalPoint));
-              }
-            },
-            onScaleEnd: (d) {
-              if (_zooming || _waitForAllUp) {
-                _zooming = false;
-                _waitForAllUp = d.pointerCount > 0;
-                if (_view.getMaxScaleOnAxis() <= 1.01) setState(() => _view = Matrix4.identity());
-                return;
-              }
-              if (d.pointerCount == 0) {
-                _endDrag();
-              } else {
-                setState(() {
-                  _dragStart = null;
-                  _dragNow = null;
-                });
-              }
-            },
-            child: ClipRect(
-              child: Transform(
-                transform: _view,
-                child: Stack(
-                  children: [
-                    Positioned(
-                      left: origin.dx,
-                      top: origin.dy,
-                      width: fit.width,
-                      height: fit.height,
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          RawImage(image: img, fit: BoxFit.fill),
-                          CustomPaint(
-                            painter: _OverlayPainter(
-                              regions: _regions,
-                              selected: _selected,
-                              dragStart: _dragStart,
-                              dragNow: _dragNow,
-                              color: scheme.primary,
-                              selectedColor: scheme.tertiary,
+          return Listener(
+            onPointerDown: (e) => _downAt = e.localPosition,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapUp: (d) => _tap(toImage(d.localPosition)),
+              onScaleStart: (d) {
+                if (_waitForAllUp) return;
+                if (d.pointerCount >= 2) {
+                  _startZoom(d.localFocalPoint);
+                } else {
+                  _startDrag(
+                    toImage(_downAt),
+                    toImage(d.localFocalPoint),
+                    fit * _view.getMaxScaleOnAxis(),
+                    _handleReach,
+                  );
+                }
+              },
+              onScaleUpdate: (d) {
+                if (_waitForAllUp) return;
+                if (d.pointerCount >= 2 && !_zooming) _startZoom(d.localFocalPoint);
+                if (_zooming) {
+                  _zoomTo(d.localFocalPoint, d.scale);
+                } else if (_dragStart != null) {
+                  _dragTo(toImage(d.localFocalPoint));
+                }
+              },
+              onScaleEnd: (d) {
+                if (_zooming || _waitForAllUp) {
+                  _zooming = false;
+                  _waitForAllUp = d.pointerCount > 0;
+                  if (_view.getMaxScaleOnAxis() <= 1.01) setState(() => _view = Matrix4.identity());
+                  return;
+                }
+                if (d.pointerCount > 0) {
+                  setState(_dropDrag);
+                } else if (_grip != null) {
+                  _endMove();
+                } else {
+                  _endDrag();
+                }
+              },
+              child: ClipRect(
+                child: Transform(
+                  transform: _view,
+                  child: Stack(
+                    children: [
+                      Positioned(
+                        left: origin.dx,
+                        top: origin.dy,
+                        width: fit.width,
+                        height: fit.height,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            RawImage(image: img, fit: BoxFit.fill),
+                            CustomPaint(
+                              painter: _OverlayPainter(
+                                regions: _regions,
+                                selected: _selected,
+                                moved: _moved,
+                                dragStart: _grip == null ? _dragStart : null,
+                                dragNow: _dragNow,
+                                zoom: _view.getMaxScaleOnAxis(),
+                                color: scheme.primary,
+                                selectedColor: scheme.tertiary,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -542,16 +612,24 @@ class _EditorScreenState extends State<EditorScreen> {
 class _OverlayPainter extends CustomPainter {
   final List<Region> regions;
   final int? selected;
+
+  /// The selected area while it is being moved or resized.
+  final Region? moved;
   final Offset? dragStart;
   final Offset? dragNow;
+
+  /// Lines and corner handles keep their size on the screen when the photo is zoomed.
+  final double zoom;
   final Color color;
   final Color selectedColor;
 
   _OverlayPainter({
     required this.regions,
     required this.selected,
+    required this.moved,
     required this.dragStart,
     required this.dragNow,
+    required this.zoom,
     required this.color,
     required this.selectedColor,
   });
@@ -562,14 +640,24 @@ class _OverlayPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final line = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5
+      ..strokeWidth = 1.5 / zoom
       ..color = color.withValues(alpha: 0.9);
     final sel = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 3
+      ..strokeWidth = 3 / zoom
       ..color = selectedColor;
     for (var i = 0; i < regions.length; i++) {
-      canvas.drawRect(_px(regions[i].rect, size), i == selected ? sel : line);
+      if (i != selected) canvas.drawRect(_px(regions[i].rect, size), line);
+    }
+    final s = selected;
+    if (s != null && s < regions.length) {
+      final r = _px((moved ?? regions[s]).rect, size);
+      if (moved != null) canvas.drawRect(r, Paint()..color = selectedColor.withValues(alpha: 0.25));
+      canvas.drawRect(r, sel);
+      for (final corner in [r.topLeft, r.topRight, r.bottomLeft, r.bottomRight]) {
+        canvas.drawCircle(corner, 7 / zoom, Paint()..color = const Color(0xFFFFFFFF));
+        canvas.drawCircle(corner, 7 / zoom, sel);
+      }
     }
     final a = dragStart, b = dragNow;
     if (a != null && b != null) {

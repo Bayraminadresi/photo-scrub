@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 /// How a marked area is hidden. All three are irreversible in the saved file.
@@ -14,6 +15,9 @@ enum RedactStyle {
   static RedactStyle fromName(String? name) =>
       RedactStyle.values.firstWhere((s) => s.name == name, orElse: () => RedactStyle.blur);
 }
+
+/// What a finger holds on the selected area: the whole area, or one corner.
+enum Grip { move, topLeft, topRight, bottomLeft, bottomRight }
 
 /// A marked area in normalized image coordinates (0..1), so the same region fits
 /// the small preview and the full-size output.
@@ -40,7 +44,56 @@ class Region {
     );
   }
 
-  Region copyWith({RedactStyle? style}) => Region(rect, style ?? this.style, auto: auto);
+  Region copyWith({RedactStyle? style, Rect? rect}) => Region(rect ?? this.rect, style ?? this.style, auto: auto);
+
+  /// The grip at [p] (normalized) on an image drawn at [view] size, or null when the finger is
+  /// elsewhere. [reach] is how far from a corner, in view pixels, a finger still holds it.
+  Grip? gripAt(Offset p, Size view, double reach) {
+    Offset px(Offset o) => Offset(o.dx * view.width, o.dy * view.height);
+    final inside = rect.contains(p);
+    // On a small area the corners must leave room in the middle to move it.
+    final side = math.min(rect.width * view.width, rect.height * view.height);
+    final limit = inside ? math.min(reach, side / 3) : reach;
+    Grip? best;
+    var bestDistance = limit;
+    for (final (grip, corner) in [
+      (Grip.topLeft, rect.topLeft),
+      (Grip.topRight, rect.topRight),
+      (Grip.bottomLeft, rect.bottomLeft),
+      (Grip.bottomRight, rect.bottomRight),
+    ]) {
+      final d = (px(p) - px(corner)).distance;
+      if (d <= bestDistance) {
+        best = grip;
+        bestDistance = d;
+      }
+    }
+    return best ?? (inside ? Grip.move : null);
+  }
+
+  /// This area after dragging [grip] by [by] (normalized). It stays inside the image,
+  /// keeps its size when moved, and never becomes too small to hold.
+  Region dragged(Grip grip, Offset by) {
+    if (grip == Grip.move) {
+      return copyWith(
+        rect: rect.shift(Offset(
+          by.dx.clamp(-rect.left, math.max(-rect.left, 1 - rect.right)),
+          by.dy.clamp(-rect.top, math.max(-rect.top, 1 - rect.bottom)),
+        )),
+      );
+    }
+    const least = 0.02;
+    final left = grip == Grip.topLeft || grip == Grip.bottomLeft;
+    final top = grip == Grip.topLeft || grip == Grip.topRight;
+    return copyWith(
+      rect: Rect.fromLTRB(
+        left ? (rect.left + by.dx).clamp(0.0, math.max(0.0, rect.right - least)) : rect.left,
+        top ? (rect.top + by.dy).clamp(0.0, math.max(0.0, rect.bottom - least)) : rect.top,
+        left ? rect.right : (rect.right + by.dx).clamp(math.min(1.0, rect.left + least), 1.0),
+        top ? rect.bottom : (rect.bottom + by.dy).clamp(math.min(1.0, rect.top + least), 1.0),
+      ),
+    );
+  }
 
   /// Too small to matter (an accidental tap).
   bool get isTiny => rect.width < 0.01 || rect.height < 0.01;

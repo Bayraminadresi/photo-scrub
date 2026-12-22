@@ -10,7 +10,7 @@ class S {
   static String _t(String en, String tr) => lang == AppLang.tr ? tr : en;
 
   static const String appName = 'Photo Scrub';
-  static const String appVersion = '1.0.5';
+  static const String appVersion = '1.0.6';
   static const String githubUrl = 'https://github.com/Bayraminadresi/photo-scrub';
   static const String license = 'MIT';
 
@@ -64,8 +64,10 @@ class S {
   static String get hintDraw => _t(
       'Drag one finger over anything you want to hide. Use two fingers to zoom.',
       'Gizlemek istediğin yerin üstünden tek parmakla sürükle. Yakınlaştırmak için iki parmak kullan.');
-  static String get hintTapToSelect => _t('Tap an area to change or remove it.', 'Değiştirmek ya da kaldırmak için bir alana dokun.');
-  static String get hintSelected => _t('Pick a style for the selected area.', 'Seçili alan için bir stil seç.');
+  static String get hintTapToSelect => _t('Tap an area to move, change or remove it.', 'Taşımak, değiştirmek ya da kaldırmak için bir alana dokun.');
+  static String get hintSelected => _t(
+      'Drag the selected area to move it, or a corner to resize it.',
+      'Seçili alanı sürükleyip taşı, köşesinden çekip boyutlandır.');
   static String get styleBlur => _t('Blur', 'Bulanık');
   static String get stylePixelate => _t('Pixelate', 'Piksel');
   static String get styleBox => _t('Black box', 'Siyah kutu');

@@ -11,5 +11,5 @@ What you can do:
 Privacy:
 * No internet permission and no other permissions: photos are picked with Android's own photo picker.
 * Nothing is kept: no history, temporary copies are deleted on every start.
-* No account, no ads, no analytics, no trackers. Face detection uses Android's built-in detector, not Google ML Kit.
+* No account, no ads, no analytics, no trackers. Faces are found on the phone by a small open source model inside the app, not Google ML Kit.
 * Open source (MIT).

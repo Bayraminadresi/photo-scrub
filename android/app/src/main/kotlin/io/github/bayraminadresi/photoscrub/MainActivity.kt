@@ -5,7 +5,6 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
-import android.media.FaceDetector
 import android.net.Uri
 import android.os.Environment
 import android.os.Handler
@@ -23,7 +22,7 @@ import kotlin.math.roundToInt
 
 /**
  * Native side of Photo Scrub. Everything happens on the device:
- * decoding, metadata reading, face detection, encoding and saving.
+ * decoding, metadata reading, encoding and saving.
  * The app has no INTERNET permission, so none of this can leave the phone.
  */
 class MainActivity : FlutterActivity() {
@@ -52,10 +51,6 @@ class MainActivity : FlutterActivity() {
                     val path = call.argument<String>("path")!!
                     val maxSide = call.argument<Int>("maxSide") ?: 4096
                     background(result) { loadImage(path, maxSide) }
-                }
-                "detectFaces" -> {
-                    val path = call.argument<String>("path")!!
-                    background(result) { detectFaces(path) }
                 }
                 "encode" -> {
                     val rgba = call.argument<ByteArray>("rgba")!!
@@ -229,107 +224,6 @@ class MainActivity : FlutterActivity() {
         return out.toByteArray()
     }
 
-    // ---------------------------------------------------------------- faces
-
-    /** Android's built-in face detector (no ML Kit, no Google services). Returns normalized rects. */
-    private fun detectFaces(path: String): List<List<Double>> {
-        var bmp = decode(path, 1280, Bitmap.Config.RGB_565)
-        if (bmp.width % 2 != 0) {
-            val even = Bitmap.createBitmap(bmp, 0, 0, bmp.width - 1, bmp.height)
-            bmp.recycle()
-            bmp = even.copy(Bitmap.Config.RGB_565, false)
-        }
-        val w = bmp.width.toDouble()
-        val h = bmp.height.toDouble()
-        val faces = arrayOfNulls<FaceDetector.Face>(MAX_FACES)
-        val count = FaceDetector(bmp.width, bmp.height, MAX_FACES).findFaces(bmp, faces)
-        val grayPhoto = isMostlyGray(bmp)
-        val rects = mutableListOf<List<Double>>()
-        val mid = android.graphics.PointF()
-        for (i in 0 until count) {
-            val f = faces[i] ?: continue
-            if (f.confidence() < MIN_CONFIDENCE) continue
-            f.getMidPoint(mid)
-            val d = f.eyesDistance().toDouble()
-            // Tiny "faces" are almost always texture (walls, leaves, fabric).
-            if (d < max(w, h) * 0.012) continue
-            if (!looksLikeFace(bmp, mid.x.toDouble(), mid.y.toDouble(), d, grayPhoto)) continue
-            // The detector reports the point between the eyes; grow it to cover the whole head.
-            val left = (mid.x - d * 1.4) / w
-            val right = (mid.x + d * 1.4) / w
-            val top = (mid.y - d * 1.6) / h
-            val bottom = (mid.y + d * 2.1) / h
-            rects.add(listOf(left.coerceIn(0.0, 1.0), top.coerceIn(0.0, 1.0),
-                right.coerceIn(0.0, 1.0), bottom.coerceIn(0.0, 1.0)))
-        }
-        bmp.recycle()
-        return rects
-    }
-
-    /**
-     * Second check for a detector hit, on the area from the eyes down to the mouth:
-     * it must have some detail (a plain wall does not) and, in a color photo, enough
-     * skin-colored pixels (YCbCr skin range, works for light and dark skin).
-     */
-    private fun looksLikeFace(bmp: Bitmap, cx: Double, cy: Double, d: Double, grayPhoto: Boolean): Boolean {
-        val l = (cx - d).toInt().coerceIn(0, bmp.width - 1)
-        val r = (cx + d).toInt().coerceIn(0, bmp.width - 1)
-        val t = (cy - d * 0.3).toInt().coerceIn(0, bmp.height - 1)
-        val b = (cy + d * 1.5).toInt().coerceIn(0, bmp.height - 1)
-        if (r <= l || b <= t) return false
-        val step = max(1, (r - l) / 24)
-        var n = 0
-        var skin = 0
-        var sum = 0.0
-        var sumSq = 0.0
-        var y = t
-        while (y <= b) {
-            var x = l
-            while (x <= r) {
-                val p = bmp.getPixel(x, y)
-                val red = (p shr 16) and 0xFF
-                val green = (p shr 8) and 0xFF
-                val blue = p and 0xFF
-                val luma = 0.299 * red + 0.587 * green + 0.114 * blue
-                val cb = 128 - 0.168736 * red - 0.331264 * green + 0.5 * blue
-                val cr = 128 + 0.5 * red - 0.418688 * green - 0.081312 * blue
-                if (cb in 77.0..127.0 && cr in 133.0..173.0) skin++
-                sum += luma
-                sumSq += luma * luma
-                n++
-                x += step
-            }
-            y += step
-        }
-        if (n == 0) return false
-        val mean = sum / n
-        val std = kotlin.math.sqrt(max(0.0, sumSq / n - mean * mean))
-        if (std < 8.0) return false
-        return grayPhoto || skin.toDouble() / n >= 0.2
-    }
-
-    /** True for black-and-white (or nearly) photos, where the skin color check cannot work. */
-    private fun isMostlyGray(bmp: Bitmap): Boolean {
-        val step = max(1, max(bmp.width, bmp.height) / 64)
-        var n = 0
-        var colorful = 0
-        var y = 0
-        while (y < bmp.height) {
-            var x = 0
-            while (x < bmp.width) {
-                val p = bmp.getPixel(x, y)
-                val red = (p shr 16) and 0xFF
-                val green = (p shr 8) and 0xFF
-                val blue = p and 0xFF
-                if (max(red, max(green, blue)) - minOf(red, green, blue) > 24) colorful++
-                n++
-                x += step
-            }
-            y += step
-        }
-        return n > 0 && colorful.toDouble() / n < 0.05
-    }
-
     // ---------------------------------------------------------------- gallery
 
     /** Saves into Pictures/Photo Scrub. No storage permission is needed on Android 10+. */
@@ -356,9 +250,6 @@ class MainActivity : FlutterActivity() {
     }
 
     companion object {
-        private const val MAX_FACES = 16
-        private const val MIN_CONFIDENCE = 0.5f
-
         private val TAGS = listOf(
             // Location
             ExifInterface.TAG_GPS_LATITUDE, ExifInterface.TAG_GPS_LONGITUDE,
